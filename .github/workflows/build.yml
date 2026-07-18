@@ -1,0 +1,65 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  release:
+    types: [published]
+
+jobs:
+  daemon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            daemon/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('daemon/Cargo.lock') }}
+
+      - name: Build daemon
+        working-directory: daemon
+        run: cargo build --release
+
+      - name: Run tests
+        working-directory: daemon
+        run: cargo test --release
+
+      - name: Install cargo-deb
+        if: github.event_name == 'release'
+        run: cargo install cargo-deb
+
+      - name: Package .deb
+        if: github.event_name == 'release'
+        working-directory: daemon
+        run: cargo deb
+
+      - name: Upload daemon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatforge-daemon
+          path: |
+            daemon/target/release/flatforge-daemon
+            daemon/target/debian/*.deb
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip extension
+        working-directory: extension
+        run: zip -r ../flatforge-extension.zip .
+
+      - name: Upload extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatforge-extension
+          path: flatforge-extension.zip

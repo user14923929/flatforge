@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>FlatForge</title>
+  <style>
+    body {
+      width: 340px;
+      font-family: system-ui, sans-serif;
+      background: #1e1e1e;
+      color: #e6e6e6;
+      margin: 0;
+      padding: 12px;
+    }
+    h1 {
+      font-size: 15px;
+      margin: 0 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #888;
+      display: inline-block;
+    }
+    #status-dot.ok { background: #4caf50; }
+    #status-dot.bad { background: #e53935; }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+      background: #2a2a2a;
+      border: 1px solid #444;
+      color: #eee;
+      border-radius: 4px;
+    }
+    ul { list-style: none; padding: 0; margin: 0; max-height: 260px; overflow-y: auto; }
+    li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 4px;
+      border-bottom: 1px solid #333;
+      font-size: 13px;
+    }
+    button {
+      background: #3a3a3a;
+      color: #eee;
+      border: none;
+      border-radius: 4px;
+      padding: 4px 8px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { background: #4a4a4a; }
+    #msg { font-size: 12px; color: #999; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <h1><span id="status-dot"></span> FlatForge</h1>
+  <input id="search" type="text" placeholder="Search on Flathub..." />
+  <ul id="results"></ul>
+  <div id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
