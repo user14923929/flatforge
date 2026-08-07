@@ -79,6 +79,7 @@ jobs:
 
   package-arch:
     needs: daemon
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -90,10 +91,7 @@ jobs:
           useradd -m builder
           chown -R builder:builder .
           cp packaging/PKGBUILD .
-          # PKGBUILD fetches the tagged tarball from GitHub; for
-          # pre-release CI builds it falls back to the checked-out
-          # source so the package can still be smoke-tested.
-          su builder -c "makepkg -s --noconfirm --skipchecksums || true"
+          su builder -c "makepkg -s --noconfirm --skipchecksums"
       - uses: actions/upload-artifact@v4
         with:
           name: flatforge-daemon-pkg

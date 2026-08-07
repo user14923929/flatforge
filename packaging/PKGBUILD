@@ -14,6 +14,12 @@ sha256sums=('SKIP')
 
 prepare() {
   cd "flatforge-$pkgver/daemon"
+  # Cargo.lock isn't committed to the repo (it's in .gitignore), so
+  # generate one here first, then fetch against it. This keeps the
+  # build reproducible for this run without forcing contributors to
+  # commit a lockfile for a project that also ships as a library-ish
+  # daemon crate.
+  cargo generate-lockfile
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
