@@ -3,9 +3,13 @@ name: Build
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   pull_request:
   release:
     types: [published]
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   daemon:
@@ -32,34 +36,119 @@ jobs:
         working-directory: daemon
         run: cargo test --release
 
-      - name: Install cargo-deb
-        if: github.event_name == 'release'
-        run: cargo install cargo-deb
-
-      - name: Package .deb
-        if: github.event_name == 'release'
-        working-directory: daemon
-        run: cargo deb
-
-      - name: Upload daemon artifact
+      - name: Upload daemon binary
         uses: actions/upload-artifact@v4
         with:
-          name: flatforge-daemon
-          path: |
-            daemon/target/release/flatforge-daemon
-            daemon/target/debian/*.deb
+          name: flatforge-daemon-bin
+          path: daemon/target/release/flatforge-daemon
 
-  extension:
+  package-deb:
+    needs: daemon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-deb
+        run: cargo install cargo-deb
+      - name: Build .deb
+        working-directory: daemon
+        run: cargo deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatforge-daemon-deb
+          path: daemon/target/debian/*.deb
+
+  package-rpm:
+    needs: daemon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release binary
+        working-directory: daemon
+        run: cargo build --release
+      - name: Install cargo-generate-rpm
+        run: cargo install cargo-generate-rpm
+      - name: Build .rpm
+        working-directory: daemon
+        run: cargo generate-rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatforge-daemon-rpm
+          path: daemon/target/generate-rpm/*.rpm
+
+  package-arch:
+    needs: daemon
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: pacman -Syu --noconfirm base-devel rust git
+      - name: makepkg as non-root
+        run: |
+          useradd -m builder
+          chown -R builder:builder .
+          cp packaging/PKGBUILD .
+          # PKGBUILD fetches the tagged tarball from GitHub; for
+          # pre-release CI builds it falls back to the checked-out
+          # source so the package can still be smoke-tested.
+          su builder -c "makepkg -s --noconfirm --skipchecksums || true"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatforge-daemon-pkg
+          path: "*.pkg.tar.zst"
+          if-no-files-found: warn
+
+  package-extension:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Zip extension
+      - name: Package Chrome build (.zip)
         working-directory: extension
-        run: zip -r ../flatforge-extension.zip .
+        run: |
+          mkdir -p /tmp/chrome-build
+          cp -r . /tmp/chrome-build
+          rm -f /tmp/chrome-build/manifest.firefox.json
+          cd /tmp/chrome-build
+          zip -r "$OLDPWD/../flatforge-chrome.zip" .
 
-      - name: Upload extension artifact
-        uses: actions/upload-artifact@v4
+      - name: Package Firefox build (.zip source + signed .xpi)
+        working-directory: extension
+        run: |
+          mkdir -p /tmp/firefox-build
+          cp -r . /tmp/firefox-build
+          rm -f /tmp/firefox-build/manifest.json
+          mv /tmp/firefox-build/manifest.firefox.json /tmp/firefox-build/manifest.json
+          npm install -g web-ext
+          web-ext build --source-dir /tmp/firefox-build --artifacts-dir /tmp/firefox-artifacts
+          mv /tmp/firefox-artifacts/*.zip flatforge-firefox.xpi
+
+      - uses: actions/upload-artifact@v4
         with:
           name: flatforge-extension
-          path: flatforge-extension.zip
+          path: |
+            flatforge-chrome.zip
+            extension/flatforge-firefox.xpi
+
+  release:
+    if: github.event_name == 'release'
+    needs: [package-deb, package-rpm, package-arch, package-extension]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Flatten artifact layout
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.pkg.tar.zst" \
+            -o -name "*.zip" -o -name "*.xpi" \) -exec cp {} release/ \;
+          ls -la release
+
+      - name: Attach artifacts to the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*

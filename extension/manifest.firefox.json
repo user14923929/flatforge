@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "FlatForge",
+  "version": "0.1.1",
+  "description": "Manage Flatpak applications right from the browser via the local flatforge-daemon",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "flatforge@user14923929.github.io",
+      "strict_min_version": "115.0"
+    }
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "FlatForge",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:47821/*"],
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

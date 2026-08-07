@@ -1,23 +1,31 @@
-// background.js — FlatForge extension service worker
+// background.js — FlatForge extension background script
 //
-// Responsible for:
+// Runs as a service worker on Chrome and as an event page on Firefox
+// (see manifest.json vs manifest.firefox.json). Responsible for:
 //  - handshaking with the daemon (fetching the token)
 //  - proxying requests from popup.js to the daemon via fetch()
 //
-// The token is cached in chrome.storage.session so we don't request
-// it on every click — but on a 401 we always re-handshake.
+// The token is cached in storage.session so we don't request it on
+// every click — but on a 401 we always re-handshake.
+
+// Cross-browser API: Firefox exposes the promise-based `browser`
+// namespace; Chrome (MV3) only exposes the callback-based `chrome`
+// namespace, but the subset of APIs used here (storage.session,
+// runtime.onMessage/sendMessage) is promise-friendly enough in both
+// to use directly through this single alias.
+const api = typeof browser !== "undefined" ? browser : chrome;
 
 const DAEMON_BASE = "http://127.0.0.1:47821";
 
 async function getToken(forceRefresh = false) {
   if (!forceRefresh) {
-    const cached = await chrome.storage.session.get("flatforgeToken");
+    const cached = await api.storage.session.get("flatforgeToken");
     if (cached.flatforgeToken) return cached.flatforgeToken;
   }
   const res = await fetch(`${DAEMON_BASE}/handshake`);
   if (!res.ok) throw new Error("handshake failed: is the daemon running?");
   const data = await res.json();
-  await chrome.storage.session.set({ flatforgeToken: data.token });
+  await api.storage.session.set({ flatforgeToken: data.token });
   return data.token;
 }
 
@@ -46,8 +54,8 @@ async function daemonRequest(path, options = {}) {
   return contentType.includes("application/json") ? res.json() : res.text();
 }
 
-// Single entry point for popup.js via chrome.runtime.sendMessage
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+// Single entry point for popup.js via runtime.sendMessage
+api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     try {
       switch (msg.type) {

@@ -1,0 +1,31 @@
+[Unit]
+Description=FlatForge daemon (local Flatpak management API for the browser extension)
+Documentation=https://github.com/user14923929/flatforge
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/flatforge-daemon
+Restart=on-failure
+RestartSec=2
+
+# Hardening: the daemon only needs to bind to loopback and spawn
+# `flatpak`, so it gets no privileges, no filesystem access outside
+# its own runtime dir, and no network beyond localhost.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=default.target

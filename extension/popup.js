@@ -1,10 +1,13 @@
+// Cross-browser API alias — see background.js for details.
+const api = typeof browser !== "undefined" ? browser : chrome;
+
 const statusDot = document.getElementById("status-dot");
 const searchInput = document.getElementById("search");
 const resultsEl = document.getElementById("results");
 const msgEl = document.getElementById("msg");
 
 function send(type, extra = {}) {
-  return chrome.runtime.sendMessage({ type, ...extra });
+  return api.runtime.sendMessage({ type, ...extra });
 }
 
 async function checkStatus() {

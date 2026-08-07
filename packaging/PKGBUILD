@@ -1,0 +1,41 @@
+# Maintainer: user14923929
+pkgname=flatforge-daemon
+pkgver=0.1.1
+pkgrel=1
+pkgdesc="Local HTTP daemon that manages Flatpak apps for the FlatForge browser extension"
+arch=('x86_64' 'aarch64')
+url="https://github.com/user14923929/flatforge"
+license=('GPL-3.0-only')
+depends=('flatpak' 'gcc-libs')
+makedepends=('cargo')
+optdepends=('flatforge-extension: Chrome/Firefox extension that talks to this daemon')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/user14923929/flatforge/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "flatforge-$pkgver/daemon"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "flatforge-$pkgver/daemon"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+package() {
+  cd "flatforge-$pkgver"
+
+  install -Dm755 "daemon/target/release/flatforge-daemon" \
+    "$pkgdir/usr/bin/flatforge-daemon"
+
+  install -Dm644 "packaging/flatforge-daemon.service" \
+    "$pkgdir/usr/lib/systemd/user/flatforge-daemon.service"
+
+  install -Dm644 "LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  install -Dm644 "README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

@@ -5,14 +5,21 @@
 //
 // Security:
 //   - binds ONLY to loopback, never 0.0.0.0
-//   - CORS: only allows an Origin of the form chrome-extension://<ID>,
-//     supplied via the FLATFORGE_ALLOWED_ORIGIN environment variable
+//   - CORS: only allows Origins from FLATFORGE_ALLOWED_ORIGINS (comma
+//     separated), e.g. "chrome-extension://<ID>,moz-extension://<ID>"
+//     so both the Chrome and Firefox builds of the extension work
 //   - on startup generates a one-time token and writes it to a file
 //     with 0600 permissions in $XDG_RUNTIME_DIR; the extension reads
 //     the token through a separate short-lived /handshake endpoint,
 //     reachable only from localhost and protected by the same CORS policy
 //   - all mutating requests (install/uninstall/update) require the
 //     X-FlatForge-Token header to match the daemon's token
+//   - app_id and search query values are validated against a strict
+//     allow-list pattern before being passed to `flatpak`, and every
+//     `flatpak` invocation uses an argument array (never a shell), so
+//     there is no command-injection surface
+//   - all routes are rate-limited per client to blunt local abuse from
+//     a compromised or malicious page that somehow reaches the daemon
 
 use axum::{
     extract::{Query, State},
@@ -23,12 +30,29 @@ use axum::{
 };
 use once_cell::sync::Lazy;
 use rand::Rng;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, process::Stdio, sync::Arc};
 use tokio::process::Command;
+use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use tower_http::cors::CorsLayer;
 
 const DEFAULT_PORT: u16 = 47821; // arbitrary high port, change if it's taken
+
+// Flatpak app IDs follow reverse-DNS notation: letters, digits, dots,
+// dashes and underscores only. This also implicitly caps the length
+// via the regex engine's normal input handling.
+static APP_ID_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$").unwrap());
+
+fn valid_app_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 255 && APP_ID_RE.is_match(id)
+}
+
+// Search terms are free text, but still shouldn't contain control
+// characters or be unreasonably long.
+fn valid_search_query(q: &str) -> bool {
+    !q.is_empty() && q.len() <= 200 && !q.chars().any(|c| c.is_control())
+}
 
 #[derive(Clone)]
 struct AppState {
@@ -157,6 +181,9 @@ async fn list_handler() -> impl IntoResponse {
 
 // GET /search?q=... — search on Flathub via the flatpak wrapper
 async fn search_handler(Query(params): Query<SearchQuery>) -> impl IntoResponse {
+    if !valid_search_query(&params.q) {
+        return (StatusCode::BAD_REQUEST, "invalid search query".to_string()).into_response();
+    }
     match run_flatpak(&["search", &params.q, "--columns=application,name,description"]).await {
         Ok(raw) => (StatusCode::OK, raw).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
@@ -171,6 +198,9 @@ async fn install_handler(
 ) -> impl IntoResponse {
     if !check_token(&state, &headers) {
         return (StatusCode::UNAUTHORIZED, "bad token".to_string());
+    }
+    if !valid_app_id(&body.app_id) {
+        return (StatusCode::BAD_REQUEST, "invalid app_id".to_string());
     }
     match run_flatpak(&["install", "-y", "flathub", &body.app_id]).await {
         Ok(out) => (StatusCode::OK, out),
@@ -187,6 +217,9 @@ async fn uninstall_handler(
     if !check_token(&state, &headers) {
         return (StatusCode::UNAUTHORIZED, "bad token".to_string());
     }
+    if !valid_app_id(&body.app_id) {
+        return (StatusCode::BAD_REQUEST, "invalid app_id".to_string());
+    }
     match run_flatpak(&["uninstall", "-y", &body.app_id]).await {
         Ok(out) => (StatusCode::OK, out),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -201,6 +234,9 @@ async fn update_handler(
 ) -> impl IntoResponse {
     if !check_token(&state, &headers) {
         return (StatusCode::UNAUTHORIZED, "bad token".to_string());
+    }
+    if !body.app_id.is_empty() && !valid_app_id(&body.app_id) {
+        return (StatusCode::BAD_REQUEST, "invalid app_id".to_string());
     }
     let args: Vec<&str> = if body.app_id.is_empty() {
         vec!["update", "-y"]
@@ -220,17 +256,38 @@ async fn main() {
         eprintln!("warning: could not write token file: {e}");
     }
 
-    let allowed_origin = std::env::var("FLATFORGE_ALLOWED_ORIGIN")
+    // Comma-separated list so both the Chrome build
+    // (chrome-extension://<id>) and the Firefox build
+    // (moz-extension://<id>) can be allowed at the same time.
+    let allowed_origins_raw = std::env::var("FLATFORGE_ALLOWED_ORIGINS")
+        .or_else(|_| std::env::var("FLATFORGE_ALLOWED_ORIGIN")) // back-compat with 0.1.0
         .unwrap_or_else(|_| "chrome-extension://REPLACE_WITH_EXTENSION_ID".to_string());
+
+    let allowed_origins: Vec<HeaderValue> = allowed_origins_raw
+        .split(',')
+        .map(|o| o.trim())
+        .filter(|o| !o.is_empty())
+        .map(|o| o.parse::<HeaderValue>().expect("invalid origin in FLATFORGE_ALLOWED_ORIGINS"))
+        .collect();
 
     let state = AppState {
         token: Arc::new(token.clone()),
     };
 
     let cors = CorsLayer::new()
-        .allow_origin(allowed_origin.parse::<HeaderValue>().unwrap())
+        .allow_origin(allowed_origins)
         .allow_methods([Method::GET, Method::POST])
         .allow_headers(tower_http::cors::Any);
+
+    // 20 requests/sec per client with a burst of 10, enough for normal
+    // popup usage but enough to blunt any local abuse of the API.
+    let governor_conf = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(20)
+            .burst_size(10)
+            .finish()
+            .expect("invalid rate-limit configuration"),
+    );
 
     let app = Router::new()
         .route("/status", get(status_handler))
@@ -241,6 +298,7 @@ async fn main() {
         .route("/uninstall", post(uninstall_handler))
         .route("/update", post(update_handler))
         .with_state(state)
+        .layer(GovernorLayer { config: governor_conf })
         .layer(cors);
 
     let port: u16 = std::env::var("FLATFORGE_PORT")

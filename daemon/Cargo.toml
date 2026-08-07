@@ -1,9 +1,11 @@
 [package]
 name = "flatforge-daemon"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Local HTTP daemon that manages Flatpak apps for the FlatForge browser extension"
+authors = ["user14923929"]
+repository = "https://github.com/user14923929/flatforge"
 
 [dependencies]
 axum = { version = "0.7", features = ["json"] }
@@ -11,9 +13,36 @@ tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tower-http = { version = "0.5", features = ["cors"] }
+tower_governor = "0.4"
 rand = "0.8"
 once_cell = "1"
+regex = "1"
 
 [[bin]]
 name = "flatforge-daemon"
 path = "src/main.rs"
+
+# Debian packaging metadata for `cargo deb`
+[package.metadata.deb]
+maintainer = "user14923929"
+copyright = "2026, user14923929"
+depends = "flatpak"
+section = "utils"
+priority = "optional"
+extended-description = """\
+FlatForge daemon exposes a local, token-authenticated REST API on \
+127.0.0.1 that the FlatForge browser extension (Chrome/Firefox) uses \
+to search, install, uninstall, and update Flatpak applications."""
+assets = [
+    ["target/release/flatforge-daemon", "usr/bin/", "755"],
+    ["../packaging/flatforge-daemon.service", "usr/lib/systemd/user/", "644"],
+]
+
+# RPM packaging metadata for `cargo generate-rpm`
+[package.metadata.generate-rpm]
+license = "GPLv3"
+assets = [
+    { source = "target/release/flatforge-daemon", dest = "/usr/bin/flatforge-daemon", mode = "755" },
+    { source = "../packaging/flatforge-daemon.service", dest = "/usr/lib/systemd/user/flatforge-daemon.service", mode = "644" },
+]
+requires = { flatpak = "*" }
