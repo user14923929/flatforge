@@ -136,6 +136,8 @@ jobs:
     if: github.event_name == 'release'
     needs: [package-deb, package-rpm, package-arch, package-extension]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
